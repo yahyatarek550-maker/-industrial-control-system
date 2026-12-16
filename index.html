@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -63,7 +63,8 @@ textarea{width:100%;min-height:150px;padding:15px;border:1px solid #cbd5e1;borde
 <script>
 const SUPABASE_URL='https://kiwaospjrupykxbdyoks.supabase.co';
 const SUPABASE_KEY='sb_publishable_9vmxsk0DWYGYViF8WD7HFw_OTj_isLu';
-const supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const sbClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
 const SUBJECTS=[
 {key:'drives',name:'Electrical Drives for Industrial Processes'},
 {key:'ethics',name:'Professional Ethics and Egyptian Labor Market Law'},
@@ -73,88 +74,108 @@ const SUBJECTS=[
 {key:'plc',name:'Programmable Logic Control'},
 {key:'automation',name:'Automation and Mechatronic Systems'}
 ];
+
 let currentUser=null,currentSubject=null;
+
 async function signInWithGoogle(){
-const{error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
-if(error)alert('خطأ: '+error.message);
+  try {
+    const {error}=await sbClient.auth.signInWithOAuth({
+      provider:'google',
+      options:{redirectTo:window.location.origin}
+    });
+    if(error) alert('خطأ: '+error.message);
+  } catch (err) {
+    alert('حدث خطأ غير متوقع: '+err.message);
+  }
 }
-async function signOut(){await supabase.auth.signOut();window.location.reload();}
-supabase.auth.onAuthStateChange((event,session)=>{
-if(session){
-currentUser=session.user;
-document.getElementById('login-section').classList.add('hidden');
-document.getElementById('user-info').classList.remove('hidden');
-document.getElementById('user-email').textContent=currentUser.email;
-showSubjects();
-}else{
-currentUser=null;
-document.getElementById('login-section').classList.remove('hidden');
-document.getElementById('user-info').classList.add('hidden');
-document.getElementById('subjects-section').classList.add('hidden');
-document.getElementById('subject-detail').classList.add('hidden');
+
+async function signOut(){
+  await sbClient.auth.signOut();
+  window.location.reload();
 }
+
+sbClient.auth.onAuthStateChange((event,session)=>{
+  if(session){
+    currentUser=session.user;
+    document.getElementById('login-section').classList.add('hidden');
+    document.getElementById('user-info').classList.remove('hidden');
+    document.getElementById('user-email').textContent=currentUser.email;
+    showSubjects();
+  }else{
+    currentUser=null;
+    document.getElementById('login-section').classList.remove('hidden');
+    document.getElementById('user-info').classList.add('hidden');
+    document.getElementById('subjects-section').classList.add('hidden');
+    document.getElementById('subject-detail').classList.add('hidden');
+  }
 });
+
 function showSubjects(){
-document.getElementById('subjects-section').classList.remove('hidden');
-document.getElementById('subject-detail').classList.add('hidden');
-const list=document.getElementById('subjects-list');
-list.innerHTML='';
-SUBJECTS.forEach(sub=>{
-const div=document.createElement('div');
-div.className='subject-card';
-div.innerHTML=`<span style="font-size:18px;font-weight:bold">${sub.name}</span><span>←</span>`;
-div.onclick=()=>openSubject(sub);
-list.appendChild(div);
-});
+  document.getElementById('subjects-section').classList.remove('hidden');
+  document.getElementById('subject-detail').classList.add('hidden');
+  const list=document.getElementById('subjects-list');
+  list.innerHTML='';
+  SUBJECTS.forEach(sub=>{
+    const div=document.createElement('div');
+    div.className='subject-card';
+    div.innerHTML=`<span style="font-size:18px;font-weight:bold">${sub.name}</span><span>←</span>`;
+    div.onclick=()=>openSubject(sub);
+    list.appendChild(div);
+  });
 }
+
 async function openSubject(sub){
-currentSubject=sub;
-document.getElementById('subjects-section').classList.add('hidden');
-document.getElementById('subject-detail').classList.remove('hidden');
-document.getElementById('detail-title').textContent=sub.name;
-const{data:notes}=await supabase.from('notes').select('content').eq('user_id',currentUser.id).eq('subject_key',sub.key).maybeSingle();
-document.getElementById('note-content').value=notes?notes.content:'';
-loadFiles();
+  currentSubject=sub;
+  document.getElementById('subjects-section').classList.add('hidden');
+  document.getElementById('subject-detail').classList.remove('hidden');
+  document.getElementById('detail-title').textContent=sub.name;
+  const{data:notes}=await sbClient.from('notes').select('content').eq('user_id',currentUser.id).eq('subject_key',sub.key).maybeSingle();
+  document.getElementById('note-content').value=notes?notes.content:'';
+  loadFiles();
 }
+
 async function saveNote(){
-const content=document.getElementById('note-content').value;
-const{error}=await supabase.from('notes').upsert({user_id:currentUser.id,subject_key:currentSubject.key,content:content,updated_at:new Date().toISOString()},{onConflict:'user_id,subject_key'});
-if(error)alert('خطأ: '+error.message);else alert('تم الحفظ ✅');
+  const content=document.getElementById('note-content').value;
+  const{error}=await sbClient.from('notes').upsert({user_id:currentUser.id,subject_key:currentSubject.key,content:content,updated_at:new Date().toISOString()},{onConflict:'user_id,subject_key'});
+  if(error)alert('خطأ: '+error.message);else alert('تم الحفظ ✅');
 }
+
 async function loadFiles(){
-const list=document.getElementById('files-list');
-list.innerHTML='جاري التحميل...';
-const{data:files,error}=await supabase.from('files').select('*').eq('user_id',currentUser.id).eq('subject_key',currentSubject.key).order('created_at',{ascending:false});
-if(error){list.innerHTML='خطأ في التحميل';return;}
-if(!files.length){list.innerHTML='<p style="color:#64748b">لا توجد ملفات بعد</p>';return;}
-list.innerHTML='';
-for(const file of files){
-const{data:signedData}=await supabase.storage.from('study-files').createSignedUrl(file.file_path,3600);
-const div=document.createElement('div');
-div.className='file-item';
-div.innerHTML=`<a href="${signedData?.signedUrl||'#'}" target="_blank">${file.file_name}</a><button class="danger" onclick="deleteFile('${file.id}','${file.file_path}')">حذف</button>`;
-list.appendChild(div);
+  const list=document.getElementById('files-list');
+  list.innerHTML='جاري التحميل...';
+  const{data:files,error}=await sbClient.from('files').select('*').eq('user_id',currentUser.id).eq('subject_key',currentSubject.key).order('created_at',{ascending:false});
+  if(error){list.innerHTML='خطأ في التحميل';return;}
+  if(!files.length){list.innerHTML='<p style="color:#64748b">لا توجد ملفات بعد</p>';return;}
+  list.innerHTML='';
+  for(const file of files){
+    const{data:signedData}=await sbClient.storage.from('study-files').createSignedUrl(file.file_path,3600);
+    const div=document.createElement('div');
+    div.className='file-item';
+    div.innerHTML=`<a href="${signedData?.signedUrl||'#'}" target="_blank">${file.file_name}</a><button class="danger" onclick="deleteFile('${file.id}','${file.file_path}')">حذف</button>`;
+    list.appendChild(div);
+  }
 }
-}
+
 async function uploadFile(){
-const fileInput=document.getElementById('file-input');
-const file=fileInput.files[0];
-if(!file)return;
-const filePath=`${currentUser.id}/${currentSubject.key}/${Date.now()}_${file.name}`;
-const{error:upErr}=await supabase.storage.from('study-files').upload(filePath,file);
-if(upErr){alert('خطأ في الرفع: '+upErr.message);return;}
-const{error:dbErr}=await supabase.from('files').insert({user_id:currentUser.id,subject_key:currentSubject.key,file_name:file.name,file_path:filePath,file_type:file.type});
-if(dbErr){alert('خطأ: '+dbErr.message);return;}
-fileInput.value='';
-alert('تم الرفع ✅');
-loadFiles();
+  const fileInput=document.getElementById('file-input');
+  const file=fileInput.files[0];
+  if(!file)return;
+  const filePath=`${currentUser.id}/${currentSubject.key}/${Date.now()}_${file.name}`;
+  const{error:upErr}=await sbClient.storage.from('study-files').upload(filePath,file);
+  if(upErr){alert('خطأ في الرفع: '+upErr.message);return;}
+  const{error:dbErr}=await sbClient.from('files').insert({user_id:currentUser.id,subject_key:currentSubject.key,file_name:file.name,file_path:filePath,file_type:file.type});
+  if(dbErr){alert('خطأ: '+dbErr.message);return;}
+  fileInput.value='';
+  alert('تم الرفع ✅');
+  loadFiles();
 }
+
 async function deleteFile(id,path){
-if(!confirm('هل أنت متأكد؟'))return;
-await supabase.storage.from('study-files').remove([path]);
-await supabase.from('files').delete().eq('id',id);
-alert('تم الحذف ✅');
-loadFiles();
+  if(!confirm('هل أنت متأكد؟'))return;
+  await sbClient.storage.from('study-files').remove([path]);
+  await sbClient.from('files').delete().eq('id',id);
+  alert('تم الحذف ✅');
+  loadFiles();
 }
 </script>
 </body>
