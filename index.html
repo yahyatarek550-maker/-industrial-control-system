@@ -1,0 +1,161 @@
+ <!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>مذاكرتي</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Tahoma,sans-serif}
+body{background:#f4f6f9;color:#1e293b;padding:20px;direction:rtl}
+.container{max-width:900px;margin:0 auto}
+.card{background:#fff;border-radius:12px;padding:25px;box-shadow:0 4px 6px rgba(0,0,0,.1);margin-bottom:20px}
+h1,h2,h3{color:#0f172a;margin-bottom:15px}
+button{background:#2563eb;color:#fff;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:16px;font-weight:bold}
+button:hover{background:#1d4ed8}
+button.danger{background:#dc2626}
+button.secondary{background:#64748b}
+input[type=file]{display:none}
+.file-upload-label{display:inline-block;background:#e2e8f0;color:#1e293b;padding:10px 20px;border-radius:8px;cursor:pointer;font-weight:bold;margin-top:10px;border:2px dashed #94a3b8}
+textarea{width:100%;min-height:150px;padding:15px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;margin-bottom:10px;resize:vertical}
+.subject-card{background:#fff;border-radius:12px;padding:20px;margin-bottom:15px;box-shadow:0 2px 4px rgba(0,0,0,.05);cursor:pointer;border:1px solid #e2e8f0;transition:.2s;display:flex;justify-content:space-between;align-items:center}
+.subject-card:hover{border-color:#2563eb;transform:translateY(-2px)}
+.file-item{background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0}
+.file-item a{color:#2563eb;text-decoration:none;font-weight:bold}
+.header-bar{background:#1e293b;color:#fff;padding:15px 25px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.header-bar h2{color:#fff;margin:0}
+.hidden{display:none}
+.login-box{text-align:center;padding:50px 20px}
+.login-box button{background:#ea4335;font-size:18px;padding:15px 30px}
+.login-box button:hover{background:#d33828}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="header-bar">
+<h2>منصة مذاكرتي 📚</h2>
+<div id="user-info" class="hidden">
+<span id="user-email" style="margin-left:15px"></span>
+<button class="secondary" onclick="signOut()">تسجيل الخروج</button>
+</div>
+</div>
+<div id="login-section" class="card login-box">
+<h1>أهلاً بك</h1>
+<p style="margin-bottom:30px;color:#64748b">سجل الدخول بحساب Google لتكون لك مساحة خاصة</p>
+<button onclick="signInWithGoogle()">تسجيل الدخول بـ Google</button>
+</div>
+<div id="subjects-section" class="hidden"><div id="subjects-list"></div></div>
+<div id="subject-detail" class="hidden">
+<button class="secondary" onclick="showSubjects()" style="margin-bottom:15px">← رجوع للمواد</button>
+<div class="card">
+<h2 id="detail-title"></h2>
+<h3>ملاحظات المادة</h3>
+<textarea id="note-content" placeholder="اكتب ملاحظاتك هنا..."></textarea>
+<button onclick="saveNote()">حفظ الملاحظات</button>
+<hr style="margin:25px 0;border:0;border-top:1px solid #e2e8f0">
+<h3>الملفات (PDF / صور)</h3>
+<input type="file" id="file-input" accept=".pdf,image/*" onchange="uploadFile()">
+<label for="file-input" class="file-upload-label">📎 اختر ملف PDF أو صورة</label>
+<div id="files-list" style="margin-top:20px"></div>
+</div>
+</div>
+</div>
+<script>
+const SUPABASE_URL='https://kiwaospjrupykxbdyoks.supabase.co';
+const SUPABASE_KEY='sb_publishable_9vmxsk0DWYGYViF8WD7HFw_OTj_isLu';
+const supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const SUBJECTS=[
+{key:'drives',name:'Electrical Drives for Industrial Processes'},
+{key:'ethics',name:'Professional Ethics and Egyptian Labor Market Law'},
+{key:'control',name:'Industrial Process Control'},
+{key:'heating',name:'Electrical Heating and Cooling Systems'},
+{key:'english',name:'English Language'},
+{key:'plc',name:'Programmable Logic Control'},
+{key:'automation',name:'Automation and Mechatronic Systems'}
+];
+let currentUser=null,currentSubject=null;
+async function signInWithGoogle(){
+const{error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
+if(error)alert('خطأ: '+error.message);
+}
+async function signOut(){await supabase.auth.signOut();window.location.reload();}
+supabase.auth.onAuthStateChange((event,session)=>{
+if(session){
+currentUser=session.user;
+document.getElementById('login-section').classList.add('hidden');
+document.getElementById('user-info').classList.remove('hidden');
+document.getElementById('user-email').textContent=currentUser.email;
+showSubjects();
+}else{
+currentUser=null;
+document.getElementById('login-section').classList.remove('hidden');
+document.getElementById('user-info').classList.add('hidden');
+document.getElementById('subjects-section').classList.add('hidden');
+document.getElementById('subject-detail').classList.add('hidden');
+}
+});
+function showSubjects(){
+document.getElementById('subjects-section').classList.remove('hidden');
+document.getElementById('subject-detail').classList.add('hidden');
+const list=document.getElementById('subjects-list');
+list.innerHTML='';
+SUBJECTS.forEach(sub=>{
+const div=document.createElement('div');
+div.className='subject-card';
+div.innerHTML=`<span style="font-size:18px;font-weight:bold">${sub.name}</span><span>←</span>`;
+div.onclick=()=>openSubject(sub);
+list.appendChild(div);
+});
+}
+async function openSubject(sub){
+currentSubject=sub;
+document.getElementById('subjects-section').classList.add('hidden');
+document.getElementById('subject-detail').classList.remove('hidden');
+document.getElementById('detail-title').textContent=sub.name;
+const{data:notes}=await supabase.from('notes').select('content').eq('user_id',currentUser.id).eq('subject_key',sub.key).maybeSingle();
+document.getElementById('note-content').value=notes?notes.content:'';
+loadFiles();
+}
+async function saveNote(){
+const content=document.getElementById('note-content').value;
+const{error}=await supabase.from('notes').upsert({user_id:currentUser.id,subject_key:currentSubject.key,content:content,updated_at:new Date().toISOString()},{onConflict:'user_id,subject_key'});
+if(error)alert('خطأ: '+error.message);else alert('تم الحفظ ✅');
+}
+async function loadFiles(){
+const list=document.getElementById('files-list');
+list.innerHTML='جاري التحميل...';
+const{data:files,error}=await supabase.from('files').select('*').eq('user_id',currentUser.id).eq('subject_key',currentSubject.key).order('created_at',{ascending:false});
+if(error){list.innerHTML='خطأ في التحميل';return;}
+if(!files.length){list.innerHTML='<p style="color:#64748b">لا توجد ملفات بعد</p>';return;}
+list.innerHTML='';
+for(const file of files){
+const{data:signedData}=await supabase.storage.from('study-files').createSignedUrl(file.file_path,3600);
+const div=document.createElement('div');
+div.className='file-item';
+div.innerHTML=`<a href="${signedData?.signedUrl||'#'}" target="_blank">${file.file_name}</a><button class="danger" onclick="deleteFile('${file.id}','${file.file_path}')">حذف</button>`;
+list.appendChild(div);
+}
+}
+async function uploadFile(){
+const fileInput=document.getElementById('file-input');
+const file=fileInput.files[0];
+if(!file)return;
+const filePath=`${currentUser.id}/${currentSubject.key}/${Date.now()}_${file.name}`;
+const{error:upErr}=await supabase.storage.from('study-files').upload(filePath,file);
+if(upErr){alert('خطأ في الرفع: '+upErr.message);return;}
+const{error:dbErr}=await supabase.from('files').insert({user_id:currentUser.id,subject_key:currentSubject.key,file_name:file.name,file_path:filePath,file_type:file.type});
+if(dbErr){alert('خطأ: '+dbErr.message);return;}
+fileInput.value='';
+alert('تم الرفع ✅');
+loadFiles();
+}
+async function deleteFile(id,path){
+if(!confirm('هل أنت متأكد؟'))return;
+await supabase.storage.from('study-files').remove([path]);
+await supabase.from('files').delete().eq('id',id);
+alert('تم الحذف ✅');
+loadFiles();
+}
+</script>
+</body>
+</html>
